@@ -520,6 +520,74 @@ mod ml_dsa_test {
                 }
 
                 #[test]
+                fn the_verify_procedure_answers_0_for_a_malformed_signature() {
+                    let client = client(concat!($name, " malformed").as_bytes());
+                    let private_key = location(b"private");
+                    execute_procedure_ext(
+                        &client,
+                        $Procs::GenerateKey(GenerateKey {
+                            output: private_key.clone(),
+                        }),
+                    )
+                    .unwrap();
+
+                    // Of the right length, but with the positions of two hints descending.
+                    let (k, omega): (usize, usize) = match $name {
+                        "ML-DSA-44" => (4, 80),
+                        "ML-DSA-65" => (6, 55),
+                        _ => (8, 75),
+                    };
+                    let mut signature = sign(&client, &private_key, b"message");
+                    let hints = $signature_length - omega - k;
+                    signature[hints..].fill(0);
+                    signature[hints] = 9;
+                    signature[hints + 1] = 3;
+                    signature[hints + omega..].fill(2);
+                    assert!(matches!(
+                        Signature::try_from_slice(&signature),
+                        Err(Error::MlDsaMalformedSignature)
+                    ));
+
+                    assert_eq!(
+                        verify(&client, &private_key, b"message", &signature),
+                        vec![0]
+                    );
+                }
+
+                #[test]
+                fn a_failing_chain_revokes_the_key_it_generated() {
+                    let client = client(concat!($name, " rollback").as_bytes());
+                    let generated = location(b"generated");
+
+                    let result = execute_procedure_chained_ext(
+                        &client,
+                        vec![
+                            $Procs::GenerateKey(GenerateKey {
+                                output: generated.clone(),
+                            }),
+                            $Procs::Sign(Sign {
+                                msg: b"message".to_vec(),
+                                private_key: location(b"missing"),
+                            }),
+                        ],
+                    );
+
+                    assert!(result.is_err());
+                    assert!(!client.record_exists(&generated).unwrap());
+                }
+
+                #[test]
+                fn procedures_can_be_serialized() {
+                    fn serde<T: serde::Serialize + serde::de::DeserializeOwned>() {}
+
+                    serde::<$Procs>();
+                    serde::<GenerateKey>();
+                    serde::<PublicKey>();
+                    serde::<Sign>();
+                    serde::<Verify>();
+                }
+
+                #[test]
                 fn a_procedure_without_a_key_fails() {
                     let client = client(concat!($name, " no key").as_bytes());
                     let result = execute_procedure_ext(

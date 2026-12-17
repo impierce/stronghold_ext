@@ -15,7 +15,7 @@ es256 = ["_crypto_base", "_ec_base", "dep:p256"]
 es256k = ["_crypto_base", "_ec_base", "dep:k256"]
 rs256 = ["_crypto_base", "dep:rand", "dep:rsa"]
 
-# ML-DSA (FIPS 204) is opt-in: the `ml-dsa` crate needs a newer Rust than the EC algorithms.
+# ML-DSA (FIPS 204) is opt-in: consumers of the other algorithms do not need the `ml-dsa` crate.
 ml-dsa = ["_crypto_base", "dep:ml-dsa"]
 
 # Internal: machinery shared by every algorithm. Not meant to be enabled directly.

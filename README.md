@@ -22,8 +22,8 @@ not inherit that advisory.
 stronghold_ext = { version = "0.1", features = ["rs256"] }
 ```
 
-`ml-dsa` is opt-in because the [`ml-dsa`](https://crates.io/crates/ml-dsa) crate needs Rust 1.87
-or newer.
+`ml-dsa` is opt-in because consumers of the other algorithms do not need the
+[`ml-dsa`](https://crates.io/crates/ml-dsa) crate and its dependencies.
 
 ```toml
 stronghold_ext = { version = "0.1", features = ["ml-dsa"] }
@@ -48,12 +48,21 @@ stronghold_ext = { version = "0.1", features = ["ml-dsa"] }
   and is 1312, 1952 or 2592 bytes long. A signature is 2420, 3309 or 4627 bytes long.
 - A seed does not record its parameter set. The procedures of another parameter set give another
   key for the same seed, so keep the parameter set with the location of the key.
+- A record of the vault does not record its algorithm either: the ML-DSA procedures take any
+  secret of 32 bytes as a seed, also an ES256 or ES256K private key, and the other way round. Use
+  a record with one algorithm only. A record used with both makes the ML-DSA key as weak as the
+  elliptic-curve key.
 - Signatures are "pure" ML-DSA over the message with an empty context string, the form RFC 9964
   uses for the JOSE algorithms `ML-DSA-44`, `ML-DSA-65` and `ML-DSA-87`. HashML-DSA and context
   strings are not supported.
 - Signing is hedged: every signature takes fresh randomness from the operating system, so signing
   one message twice gives two signatures. `Algorithm::sign` panics when that randomness is not
   available; `try_sign` and the `Sign` procedure return an error.
+- Key expansion needs far more stack than the elliptic-curve algorithms. In a release build on
+  x86-64 Linux the procedures used about 110, 160 and 210 KiB for the three parameter sets, and a
+  debug build uses more.
+- The `ml-dsa` crate zeroizes a key when it is dropped. Its key expansion leaves secrets derived
+  from the seed on the stack.
 - The `Verify` procedure checks a signature against a key held _in the vault_, and answers 0 for a
   signature of another length or encoding. To verify a signature made by a third party, call
   `verify_signature` with their public key.
