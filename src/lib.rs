@@ -1,5 +1,5 @@
 // This is a library that extends the iota_stronghold library to allow user-defined cryptographic algorithms.
-// This library also includes its own implementations of the es256, es256k and rs256 algorithms.
+// This library also includes its own implementations of the es256, es256k, rs256 and ML-DSA algorithms.
 mod ext;
 pub use ext::{execute_procedure_chained_ext, execute_procedure_ext, ProcedureExt};
 
@@ -16,6 +16,8 @@ pub use crypto::{AlgoSignature, Algorithm, SigningKey, VerifyingKey};
 pub use crypto::es256::Es256;
 #[cfg(feature = "es256k")]
 pub use crypto::es256k::Es256k;
+#[cfg(feature = "ml-dsa")]
+pub use crypto::ml_dsa::{MlDsa44, MlDsa65, MlDsa87, ML_DSA_SEED_LENGTH};
 #[cfg(feature = "rs256")]
 pub use crypto::rs256::{Rs256, RS256_MINIMUM_BITS};
 
@@ -48,6 +50,21 @@ pub enum Error {
     #[cfg(feature = "rs256")]
     #[error("RSA key must be at least {RS256_MINIMUM_BITS} bits")]
     RsaKeyTooSmall,
+    #[cfg(feature = "ml-dsa")]
+    #[error("ML-DSA signing key must be a seed of {ML_DSA_SEED_LENGTH} bytes, not {0}")]
+    MlDsaSigningKeyLength(usize),
+    #[cfg(feature = "ml-dsa")]
+    #[error("ML-DSA verifying key must be {expected} bytes, not {actual}")]
+    MlDsaVerifyingKeyLength { expected: usize, actual: usize },
+    #[cfg(feature = "ml-dsa")]
+    #[error("ML-DSA signature must be {expected} bytes, not {actual}")]
+    MlDsaSignatureLength { expected: usize, actual: usize },
+    #[cfg(feature = "ml-dsa")]
+    #[error("ML-DSA signature is malformed")]
+    MlDsaMalformedSignature,
+    #[cfg(feature = "ml-dsa")]
+    #[error("ML-DSA signing failed")]
+    MlDsaSigningFailed,
 }
 
 // crypto result type.

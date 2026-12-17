@@ -4,6 +4,8 @@ use std::{borrow::Cow, num::NonZeroUsize};
 pub mod es256;
 #[cfg(feature = "es256k")]
 pub mod es256k;
+#[cfg(feature = "ml-dsa")]
+pub mod ml_dsa;
 #[cfg(feature = "rs256")]
 pub mod rs256;
 
