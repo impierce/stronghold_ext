@@ -45,7 +45,7 @@ fn generate_seed_with<R: TryCryptoRng + ?Sized>(
 
 fn signing_key_from_seed<P: MlDsaParams>(raw: &[u8]) -> crate::Result<SigningKey<P>> {
     // The seed is borrowed, not copied. The key expansion of `ml-dsa` still leaves secrets
-    // derived from it on the stack.
+    // derived from it on the stack, and its signing does too.
     let seed = <&Seed>::try_from(raw).map_err(|_| Error::MlDsaSigningKeyLength(raw.len()))?;
     Ok(SigningKey::from_seed(seed))
 }
@@ -85,7 +85,8 @@ fn try_sign_with<P: MlDsaParams, R: TryCryptoRng + ?Sized>(
 ) -> crate::Result<Signature<P>> {
     // `ml-dsa` signs with randomness only through the expanded key, and `expanded_key` is its one
     // way to borrow that key. It is public but hidden from the documentation of `ml-dsa`.
-    // `ExpandedSigningKey::from_seed` would give a second copy of the key, moved over the stack.
+    // `ExpandedSigningKey::from_seed` would expand the key again for every signature and hold the
+    // copy on the stack.
     signing_key
         .expanded_key()
         .sign_randomized(message, CONTEXT, rng)

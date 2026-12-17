@@ -3,7 +3,7 @@ mod ml_dsa_test {
     use iota_stronghold::{Client, Location, Stronghold};
     use stronghold_ext::{
         execute_procedure_chained_ext, execute_procedure_ext, AlgoSignature, Algorithm, Error,
-        MlDsa44, MlDsa65, MlDsa87, SigningKey, VerifyingKey, ML_DSA_SEED_LENGTH,
+        MlDsa44, MlDsa65, MlDsa87, ProcedureExt, SigningKey, VerifyingKey, ML_DSA_SEED_LENGTH,
     };
     use zeroize::Zeroizing;
 
@@ -42,6 +42,15 @@ mod ml_dsa_test {
 
     /// A seed that is the same for every parameter set.
     const SEED: [u8; ML_DSA_SEED_LENGTH] = [0x5a; ML_DSA_SEED_LENGTH];
+
+    fn paths(location: Option<Location>) -> Option<(Vec<u8>, Vec<u8>)> {
+        location.map(|location| {
+            (
+                location.vault_path().to_vec(),
+                location.record_path().to_vec(),
+            )
+        })
+    }
 
     fn client(name: &[u8]) -> Client {
         Stronghold::default().create_client(name).unwrap()
@@ -192,12 +201,20 @@ mod ml_dsa_test {
                     let signing_key = SKey::from_slice(&SEED).unwrap();
                     let verifying_key = signing_key.to_verifying_key();
 
-                    let first = $Algorithm.sign(&signing_key, b"message");
-                    let second = $Algorithm.try_sign(&signing_key, b"message").unwrap();
+                    // Each way to sign on its own, so that neither can be the deterministic one.
+                    let signatures = [
+                        $Algorithm.sign(&signing_key, b"message"),
+                        $Algorithm.sign(&signing_key, b"message"),
+                        $Algorithm.try_sign(&signing_key, b"message").unwrap(),
+                        $Algorithm.try_sign(&signing_key, b"message").unwrap(),
+                    ];
 
-                    assert_ne!(first.as_bytes(), second.as_bytes());
-                    assert!($Algorithm.verify_signature(&first, &verifying_key, b"message"));
-                    assert!($Algorithm.verify_signature(&second, &verifying_key, b"message"));
+                    for (index, signature) in signatures.iter().enumerate() {
+                        assert!($Algorithm.verify_signature(signature, &verifying_key, b"message"));
+                        for other in &signatures[index + 1..] {
+                            assert_ne!(signature.as_bytes(), other.as_bytes());
+                        }
+                    }
                 }
 
                 #[test]
@@ -513,7 +530,10 @@ mod ml_dsa_test {
                         for procedure in procedures {
                             let error = execute_procedure_ext(&client, procedure).unwrap_err();
                             let text = format!("{error:?}");
-                            assert!(text.contains("failed to get signing key"), "{text}");
+                            assert!(
+                                text.contains(concat!($name, ": failed to get signing key")),
+                                "{text}"
+                            );
                             assert!(text.contains(&length.to_string()), "{text}");
                         }
                     }
@@ -577,14 +597,86 @@ mod ml_dsa_test {
                 }
 
                 #[test]
-                fn procedures_can_be_serialized() {
-                    fn serde<T: serde::Serialize + serde::de::DeserializeOwned>() {}
+                fn procedures_name_their_input_and_output() {
+                    let private_key = location(b"private");
 
-                    serde::<$Procs>();
-                    serde::<GenerateKey>();
-                    serde::<PublicKey>();
-                    serde::<Sign>();
-                    serde::<Verify>();
+                    let generate = $Procs::GenerateKey(GenerateKey {
+                        output: private_key.clone(),
+                    });
+                    assert_eq!(paths(generate.input()), None);
+                    assert_eq!(paths(generate.output()), paths(Some(private_key.clone())));
+
+                    let procedures = [
+                        $Procs::PublicKey(PublicKey {
+                            private_key: private_key.clone(),
+                        }),
+                        $Procs::Sign(Sign {
+                            msg: Vec::new(),
+                            private_key: private_key.clone(),
+                        }),
+                        $Procs::Verify(Verify {
+                            msg: Vec::new(),
+                            signature: Vec::new(),
+                            private_key: private_key.clone(),
+                        }),
+                    ];
+                    for procedure in procedures {
+                        assert_eq!(paths(procedure.input()), paths(Some(private_key.clone())));
+                        assert_eq!(paths(procedure.output()), None);
+                    }
+                }
+
+                #[test]
+                fn a_procedure_survives_serialization() {
+                    let private_key = location(b"private");
+
+                    let procedure = $Procs::Verify(Verify {
+                        msg: b"message".to_vec(),
+                        signature: vec![1, 2, 3],
+                        private_key: private_key.clone(),
+                    });
+                    let json = serde_json::to_string(&procedure).unwrap();
+                    let $Procs::Verify(verify) = serde_json::from_str(&json).unwrap() else {
+                        panic!("another procedure came back");
+                    };
+                    assert_eq!(verify.msg, b"message");
+                    assert_eq!(verify.signature, [1, 2, 3]);
+                    assert_eq!(
+                        paths(Some(verify.private_key)),
+                        paths(Some(private_key.clone()))
+                    );
+
+                    let procedure = $Procs::Sign(Sign {
+                        msg: b"message".to_vec(),
+                        private_key: private_key.clone(),
+                    });
+                    let json = serde_json::to_string(&procedure).unwrap();
+                    let $Procs::Sign(sign) = serde_json::from_str(&json).unwrap() else {
+                        panic!("another procedure came back");
+                    };
+                    assert_eq!(sign.msg, b"message");
+                    assert_eq!(paths(Some(sign.private_key)), paths(Some(private_key.clone())));
+
+                    let json = serde_json::to_string(&$Procs::PublicKey(PublicKey {
+                        private_key: private_key.clone(),
+                    }))
+                    .unwrap();
+                    let $Procs::PublicKey(public_key) = serde_json::from_str(&json).unwrap() else {
+                        panic!("another procedure came back");
+                    };
+                    assert_eq!(
+                        paths(Some(public_key.private_key)),
+                        paths(Some(private_key.clone()))
+                    );
+
+                    let json = serde_json::to_string(&$Procs::GenerateKey(GenerateKey {
+                        output: private_key.clone(),
+                    }))
+                    .unwrap();
+                    let $Procs::GenerateKey(generate) = serde_json::from_str(&json).unwrap() else {
+                        panic!("another procedure came back");
+                    };
+                    assert_eq!(paths(Some(generate.output)), paths(Some(private_key)));
                 }
 
                 #[test]

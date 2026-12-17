@@ -61,8 +61,10 @@ stronghold_ext = { version = "0.1", features = ["ml-dsa"] }
 - Key expansion needs far more stack than the elliptic-curve algorithms. In a release build on
   x86-64 Linux the procedures used about 110, 160 and 210 KiB for the three parameter sets, and a
   debug build uses more.
-- The `ml-dsa` crate zeroizes a key when it is dropped. Its key expansion leaves secrets derived
-  from the seed on the stack.
+- The `ml-dsa` crate zeroizes a key when it is dropped. Its key expansion and its signing leave
+  secrets derived from the seed on the stack, and an unoptimized build leaves the seed there too.
+- Signing borrows the expanded key through `SigningKey::expanded_key` of `ml-dsa`, a function that
+  is public but hidden from its documentation. A later 0.1 release of `ml-dsa` can remove it.
 - The `Verify` procedure checks a signature against a key held _in the vault_, and answers 0 for a
   signature of another length or encoding. To verify a signature made by a third party, call
   `verify_signature` with their public key.
